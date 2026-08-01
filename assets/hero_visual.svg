@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050916"/><stop offset=".48" stop-color="#11153a"/><stop offset="1" stop-color="#30237d"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9af1ff"/><stop offset="1" stop-color="#20b8db"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8e76ff"/><stop offset="1" stop-color="#5135b9"/></linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="28"/></filter>
+    <filter id="shadow"><feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#030617" flood-opacity=".52"/></filter>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <circle cx="1280" cy="160" r="250" fill="#4f35bd" opacity=".28" filter="url(#blur)"/>
+  <circle cx="1120" cy="720" r="260" fill="#14b8d4" opacity=".16" filter="url(#blur)"/>
+  <g opacity=".25" stroke="#8ca6ff" fill="none">
+    <path d="M800 90 1030 210l190-80 245 160"/><path d="m760 760 230-150 210 95 245-170"/>
+    <circle cx="1030" cy="210" r="8" fill="#8ca6ff"/><circle cx="1220" cy="130" r="8" fill="#8ca6ff"/><circle cx="1200" cy="705" r="8" fill="#8ca6ff"/>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="840" y="245" width="610" height="420" rx="44" fill="#080d27" stroke="#5262a4" stroke-opacity=".45"/>
+    <rect x="910" y="315" width="460" height="275" rx="30" fill="#dde5ef"/>
+    <path d="M910 505c100-100 200 62 292-18 76-65 112-18 168 20v83H910Z" fill="url(#violet)"/>
+    <circle cx="1160" cy="420" r="82" fill="url(#cyan)" opacity=".88"/>
+    <path d="m1400 355 28 62 68 7-51 45 15 67-60-34-60 34 15-67-51-45 68-7Z" fill="url(#cyan)"/>
+    <rect x="735" y="575" width="250" height="180" rx="34" fill="#0b1233" stroke="#5262a4" stroke-opacity=".4"/>
+    <circle cx="795" cy="640" r="25" fill="#5b43bd"/><circle cx="860" cy="640" r="25" fill="#1d91ad"/><circle cx="925" cy="640" r="25" fill="#638a42"/>
+    <rect x="775" y="695" width="158" height="14" rx="7" fill="#29345c"/>
+    <rect x="1020" y="690" width="270" height="18" rx="9" fill="#202a4f"/><rect x="1020" y="725" width="230" height="18" rx="9" fill="#202a4f"/>
+    <rect x="1280" y="690" width="90" height="90" rx="24" fill="url(#cyan)" opacity=".86"/>
+  </g>
+  <g fill="none" stroke="#88e8ff" stroke-width="5" opacity=".8"><path d="M770 360c-45 0-70 24-70 62v45"/><path d="m690 455 10 12 12-10"/></g>
+</svg>

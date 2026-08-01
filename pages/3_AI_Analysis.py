@@ -1,325 +1,124 @@
+from __future__ import annotations
+
+import html
+
 import streamlit as st
 
-from database.db import (
-    init_database,
-    get_all_projects,
-    get_project_by_id
-)
-
-from database.prompt_db import (
-    init_prompt_database,
-    save_project_prompt
-)
-
-from services.prompt_service import (
-    build_background_prompt
-)
-
-from services.providers.gemini_prompt_provider import (
-    generate_professional_prompt
+from database.db import get_all_projects, get_project_by_id
+from database.prompt_db import save_project_prompt
+from services.i18n import tr
+from services.config import get_secret
+from services.prompt_service import generate_smart_prompt
+from services.ui import (
+    combined_prompt,
+    render_copy_button,
+    render_empty_state,
+    render_page_heading,
+    render_prompt_skeleton,
+    route_button,
 )
 
 
-st.set_page_config(
-    page_title="AI Analysis | BrandScape AI",
-    page_icon="🧠",
-    layout="wide"
+render_page_heading(
+    tr("Generate Prompt", "توليد البرومبت"),
+    tr(
+        "Turn a saved brand brief into one complete, production-ready image prompt with every visual direction and restriction in a single place.",
+        "حوّل موجز البراند المحفوظ إلى برومبت واحد جاهز للتوليد يجمع جميع التوجيهات والقيود في مكان واحد.",
+    ),
 )
 
-
-# التأكد من وجود جداول قاعدة البيانات
-init_database()
-init_prompt_database()
-
-
-st.title("🧠 تحليل المشروع بالذكاء الاصطناعي")
-
-st.write(
-    """
-    اختر مشروعًا محفوظًا ليقوم Gemini بتحليل البراند
-    وتحويل معلوماته إلى Prompt بصري احترافي.
-    """
-)
-
-st.divider()
-
-
-# قراءة جميع المشاريع
 projects = get_all_projects()
-
-
 if not projects:
-    st.info(
-        "لا توجد مشاريع محفوظة. "
-        "أنشئ مشروعًا جديدًا أولًا."
+    render_empty_state(
+        tr("No project is available", "لا يوجد مشروع متاح"),
+        tr("Create and save a project before generating a prompt.", "أنشئ مشروعًا واحفظه قبل توليد البرومبت."),
     )
+    route_button(
+        tr("Create a New Project", "إنشاء مشروع جديد"),
+        "new-project",
+        ":material/add_box:",
+    )
+    st.stop()
 
-else:
-    # تجهيز قائمة المشاريع
-    project_options = {}
+project_ids = [project["id"] for project in projects]
+default_id = st.session_state.get("current_project_id")
+index = project_ids.index(default_id) if default_id in project_ids else 0
+selected_project_id = st.selectbox(
+    tr("Choose a project", "اختر المشروع"),
+    project_ids,
+    index=index,
+    format_func=lambda project_id: next(
+        f"#{item['id']} — {item['company_name']}" for item in projects if item["id"] == project_id
+    ),
+)
+selected_project = get_project_by_id(selected_project_id)
 
-    for project_item in projects:
-        label = (
-            f"#{project_item['id']} — "
-            f"{project_item['company_name']} — "
-            f"{project_item['design_type']}"
+summary_col1, summary_col2, summary_col3 = st.columns(3)
+with summary_col1:
+    st.metric(tr("Company", "الشركة"), selected_project["company_name"])
+with summary_col2:
+    st.metric(tr("Primary color", "اللون الرئيسي"), selected_project.get("primary_color", ""))
+with summary_col3:
+    st.metric(tr("Design format", "نوع التصميم"), selected_project.get("design_type", ""))
+
+skeleton_slot = st.empty()
+if st.button(
+    tr("Generate Prompt", "توليد البرومبت"),
+    type="primary",
+    icon=":material/auto_awesome:",
+    use_container_width=True,
+):
+    render_prompt_skeleton(skeleton_slot)
+    try:
+        api_key = get_secret("GEMINI_API_KEY", "")
+        model_name = get_secret("GEMINI_MODEL", "gemini-3.6-flash")
+        result, _ = generate_smart_prompt(selected_project, api_key, model_name)
+        prompt_id = save_project_prompt(
+            project_id=selected_project_id,
+            creative_direction=result["creative_direction"],
+            main_prompt=result["prompt"],
+            prohibition_prompt=result["negative_prompt"],
+            prompt_source="smart_engine",
         )
-
-        project_options[label] = project_item["id"]
-
-    selected_label = st.selectbox(
-        "اختر المشروع",
-        list(project_options.keys())
-    )
-
-    selected_project_id = project_options[
-        selected_label
-    ]
-
-    # قراءة المشروع المحدد
-    project = get_project_by_id(
-        selected_project_id
-    )
-
-    if project is None:
+        st.session_state["latest_prompt_result"] = {
+            "prompt_id": prompt_id,
+            "project_id": selected_project_id,
+            **result,
+        }
+        st.session_state["current_project_id"] = selected_project_id
+    except Exception:
         st.error(
-            "لم يتم العثور على المشروع داخل قاعدة البيانات."
+            tr(
+                "The prompt could not be generated. Please try again.",
+                "تعذر توليد البرومبت. حاول مرة أخرى.",
+            ),
+            icon=":material/error:",
         )
+    finally:
+        skeleton_slot.empty()
 
-    else:
-        st.subheader("ملخص المشروع")
+latest = st.session_state.get("latest_prompt_result")
+if latest and latest.get("project_id") == selected_project_id:
+    st.success(
+        tr(
+            f"Prompt #{latest['prompt_id']} is ready and saved.",
+            f"البرومبت رقم {latest['prompt_id']} جاهز ومحفوظ.",
+        ),
+        icon=":material/check_circle:",
+    )
+    with st.expander(tr("Creative direction", "الاتجاه الإبداعي"), expanded=False):
+        st.write(latest.get("creative_direction", ""))
 
-        col1, col2, col3 = st.columns(3)
-
-        with col1:
-            st.write(
-                "**اسم الشركة:**",
-                project["company_name"]
-            )
-
-        with col2:
-            st.write(
-                "**المجال:**",
-                project["industry"]
-            )
-
-        with col3:
-            st.write(
-                "**نوع التصميم:**",
-                project["design_type"]
-            )
-
-        st.divider()
-
-        generate_button = st.button(
-            "✨ إنشاء Prompt احترافي باستخدام Gemini",
-            use_container_width=True
-        )
-
-        if generate_button:
-            api_key = st.secrets.get(
-                "GEMINI_API_KEY",
-                ""
-            )
-
-            model_name = st.secrets.get(
-                "GEMINI_MODEL",
-                "gemini-3.6-flash"
-            )
-
-            if not api_key:
-                st.error(
-                    "لم يتم العثور على GEMINI_API_KEY "
-                    "داخل ملف secrets.toml."
-                )
-
-            else:
-                with st.spinner(
-                    "Gemini يحلل البراند ويبني البرومبت..."
-                ):
-                    prompt_result = None
-                    prompt_source = None
-
-                    try:
-                        # المحاولة الأساسية باستخدام Gemini
-                        prompt_result = (
-                            generate_professional_prompt(
-                                project=project,
-                                api_key=api_key,
-                                model_name=model_name
-                            )
-                        )
-
-                        prompt_source = "gemini"
-
-                        st.success(
-                            "✅ Gemini أنشأ البرومبت بنجاح."
-                        )
-
-                    except Exception as error:
-                        # القالب الاحتياطي عند فشل Gemini
-                        fallback_result = (
-                            build_background_prompt(
-                                project
-                            )
-                        )
-
-                        prompt_result = {
-                            "creative_direction": (
-                                "تعذر الاتصال بـ Gemini، "
-                                "لذلك تم استخدام القالب الاحتياطي."
-                            ),
-                            "prompt": fallback_result[
-                                "prompt"
-                            ],
-                            "negative_prompt": fallback_result[
-                                "negative_prompt"
-                            ]
-                        }
-
-                        prompt_source = "fallback"
-
-                        st.error(
-                            "حدث خطأ أثناء الاتصال بـ Gemini:"
-                        )
-
-                        st.code(
-                            str(error)
-                        )
-
-                        st.warning(
-                            "تم استخدام القالب الاحتياطي."
-                        )
-
-                    # حفظ النتيجة مؤقتًا داخل Streamlit
-                    st.session_state[
-                        "creative_direction"
-                    ] = prompt_result[
-                        "creative_direction"
-                    ]
-
-                    st.session_state[
-                        "generated_prompt"
-                    ] = prompt_result[
-                        "prompt"
-                    ]
-
-                    st.session_state[
-                        "negative_prompt"
-                    ] = prompt_result[
-                        "negative_prompt"
-                    ]
-
-                    st.session_state[
-                        "prompt_project_id"
-                    ] = selected_project_id
-
-                    st.session_state[
-                        "prompt_source"
-                    ] = prompt_source
-
-                    # حفظ البرومبت داخل قاعدة البيانات
-                    try:
-                        saved_prompt_id = (
-                            save_project_prompt(
-                                project_id=selected_project_id,
-                                creative_direction=prompt_result[
-                                    "creative_direction"
-                                ],
-                                main_prompt=prompt_result[
-                                    "prompt"
-                                ],
-                                prohibition_prompt=prompt_result[
-                                    "negative_prompt"
-                                ],
-                                prompt_source=prompt_source
-                            )
-                        )
-
-                        st.session_state[
-                            "saved_prompt_id"
-                        ] = saved_prompt_id
-
-                        st.success(
-                            f"💾 تم حفظ البرومبت داخل "
-                            f"قاعدة البيانات. رقمه: "
-                            f"{saved_prompt_id}"
-                        )
-
-                    except Exception as database_error:
-                        st.error(
-                            "تم إنشاء البرومبت، لكن حدث خطأ "
-                            "أثناء حفظه في قاعدة البيانات:"
-                        )
-
-                        st.code(
-                            str(database_error)
-                        )
-
-        # عرض النتيجة الخاصة بالمشروع المحدد
-        if (
-            st.session_state.get(
-                "prompt_project_id"
-            )
-            == selected_project_id
-        ):
-            st.divider()
-
-            prompt_source = st.session_state.get(
-                "prompt_source"
-            )
-
-            if prompt_source == "gemini":
-                st.success(
-                    "مصدر البرومبت: Gemini AI"
-                )
-
-            else:
-                st.warning(
-                    "مصدر البرومبت: القالب الاحتياطي"
-                )
-
-            saved_prompt_id = st.session_state.get(
-                "saved_prompt_id"
-            )
-
-            if saved_prompt_id:
-                st.caption(
-                    f"رقم البرومبت المحفوظ: "
-                    f"{saved_prompt_id}"
-                )
-
-            st.subheader("🎨 الاتجاه الإبداعي")
-
-            st.info(
-                st.session_state[
-                    "creative_direction"
-                ]
-            )
-
-            st.subheader("📝 البرومبت الرئيسي")
-
-            st.text_area(
-                "تعليمات توليد الخلفية",
-                value=st.session_state[
-                    "generated_prompt"
-                ],
-                height=500
-            )
-
-            st.subheader(
-                "🚫 البرومبت الإضافي لموانع الاستعمال"
-            )
-
-            st.text_area(
-                "الموانع التي يجب عدم استخدامها نهائيًا",
-                value=st.session_state[
-                    "negative_prompt"
-                ],
-                height=220
-            )
-
-            st.caption(
-                "تم حفظ البرومبت داخل قاعدة البيانات، "
-                "ويمكن الرجوع إليه لاحقًا."
-            )
+    final_prompt = combined_prompt(latest.get("prompt", ""), latest.get("negative_prompt", ""))
+    st.markdown(f"### {tr('Final Prompt', 'البرومبت النهائي')}")
+    st.markdown(
+        f'<div class="bs-prompt-box">{html.escape(final_prompt)}</div>',
+        unsafe_allow_html=True,
+    )
+    render_copy_button(final_prompt, f"copy_latest_prompt_{latest['prompt_id']}")
+    route_button(
+        tr("Continue to Generate Design", "الانتقال إلى توليد التصميم"),
+        "generate-design",
+        ":material/image:",
+        primary=True,
+    )

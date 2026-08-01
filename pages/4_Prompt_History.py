@@ -1,188 +1,89 @@
+from __future__ import annotations
+
+import html
+
 import streamlit as st
 
-from database.db import (
-    init_database,
-    get_all_projects
+from database.db import get_all_projects
+from database.prompt_db import delete_prompt, get_prompts_by_project_id
+from services.i18n import tr
+from services.ui import combined_prompt, render_copy_button, render_empty_state, render_page_heading, route_button
+
+
+render_page_heading(
+    tr("Prompt History", "سجل البرومبتات"),
+    tr(
+        "Open every saved prompt in one unified field, copy it, or remove an outdated version.",
+        "افتح كل برومبت محفوظ داخل خانة موحدة وانسخه أو احذف النسخ القديمة.",
+    ),
 )
 
-from database.prompt_db import (
-    init_prompt_database,
-    get_prompts_by_project_id,
-    delete_prompt
-)
-
-
-st.set_page_config(
-    page_title="Prompt History | BrandScape AI",
-    page_icon="📝",
-    layout="wide"
-)
-
-
-# التأكد من وجود جداول قاعدة البيانات
-init_database()
-init_prompt_database()
-
-
-st.title("📝 سجل البرومبتات")
-
-st.write(
-    """
-    اختر مشروعًا لعرض جميع البرومبتات التي تم إنشاؤها
-    وحفظها لهذا المشروع.
-    """
-)
-
-st.divider()
-
-
-# قراءة جميع المشاريع
 projects = get_all_projects()
-
-
 if not projects:
-    st.info(
-        "لا توجد مشاريع محفوظة حتى الآن."
+    render_empty_state(
+        tr("No projects yet", "لا توجد مشاريع بعد"),
+        tr("Create a project first.", "أنشئ مشروعًا أولًا."),
     )
+    st.stop()
 
-else:
-    # تجهيز قائمة المشاريع
-    project_options = {}
+project_ids = [project["id"] for project in projects]
+default_id = st.session_state.get("current_project_id")
+index = project_ids.index(default_id) if default_id in project_ids else 0
+selected_project_id = st.selectbox(
+    tr("Choose a project", "اختر المشروع"),
+    project_ids,
+    index=index,
+    format_func=lambda project_id: next(
+        f"#{item['id']} — {item['company_name']}" for item in projects if item["id"] == project_id
+    ),
+)
+prompts = get_prompts_by_project_id(selected_project_id)
 
-    for project in projects:
-        label = (
-            f"#{project['id']} — "
-            f"{project['company_name']} — "
-            f"{project['design_type']}"
-        )
-
-        project_options[label] = project["id"]
-
-    selected_label = st.selectbox(
-        "اختر المشروع",
-        list(project_options.keys())
+if not prompts:
+    render_empty_state(
+        tr("No prompts for this project", "لا توجد برومبتات لهذا المشروع"),
+        tr("Generate the first prompt from the saved project brief.", "ولّد أول برومبت من موجز المشروع المحفوظ."),
     )
-
-    selected_project_id = project_options[
-        selected_label
-    ]
-
-    # قراءة برومبتات المشروع المحدد
-    prompts = get_prompts_by_project_id(
-        selected_project_id
+    route_button(
+        tr("Generate Prompt", "توليد البرومبت"),
+        "generate-prompt",
+        ":material/auto_awesome:",
     )
+    st.stop()
 
-    st.divider()
-
-    if not prompts:
-        st.info(
-            "لا توجد برومبتات محفوظة لهذا المشروع."
+st.caption(tr(f"{len(prompts)} saved prompt(s)", f"عدد البرومبتات المحفوظة: {len(prompts)}"))
+for prompt in prompts:
+    with st.expander(
+        tr(
+            f"Prompt #{prompt['id']} — {prompt['created_at']}",
+            f"برومبت #{prompt['id']} — {prompt['created_at']}",
         )
-
-    else:
-        st.success(
-            f"عدد البرومبتات المحفوظة لهذا المشروع: "
-            f"{len(prompts)}"
+    ):
+        if prompt.get("creative_direction"):
+            st.markdown(f"**{tr('Creative direction', 'الاتجاه الإبداعي')}**")
+            st.write(prompt["creative_direction"])
+        final_prompt = combined_prompt(prompt.get("main_prompt", ""), prompt.get("prohibition_prompt", ""))
+        st.markdown(
+            f'<div class="bs-prompt-box">{html.escape(final_prompt)}</div>',
+            unsafe_allow_html=True,
         )
-
-        for prompt in prompts:
-            source = prompt["prompt_source"]
-
-            if source == "gemini":
-                source_text = "Gemini AI"
+        render_copy_button(final_prompt, f"copy_history_prompt_{prompt['id']}")
+        confirm = st.checkbox(
+            tr("Confirm deletion", "تأكيد الحذف"),
+            key=f"confirm_prompt_delete_{prompt['id']}",
+        )
+        if st.button(
+            tr("Delete Prompt", "حذف البرومبت"),
+            key=f"delete_prompt_{prompt['id']}",
+            icon=":material/delete:",
+            disabled=not confirm,
+            use_container_width=True,
+        ):
+            if delete_prompt(prompt["id"]):
+                latest = st.session_state.get("latest_prompt_result")
+                if latest and latest.get("prompt_id") == prompt["id"]:
+                    st.session_state.pop("latest_prompt_result", None)
+                st.success(tr("Prompt deleted.", "تم حذف البرومبت."))
+                st.rerun()
             else:
-                source_text = "القالب الاحتياطي"
-
-            prompt_title = (
-                f"برومبت #{prompt['id']} — "
-                f"{source_text} — "
-                f"{prompt['created_at']}"
-            )
-
-            with st.expander(prompt_title):
-                info_col1, info_col2, info_col3 = (
-                    st.columns(3)
-                )
-
-                with info_col1:
-                    st.write(
-                        "**رقم البرومبت:**",
-                        prompt["id"]
-                    )
-
-                with info_col2:
-                    st.write(
-                        "**المصدر:**",
-                        source_text
-                    )
-
-                with info_col3:
-                    st.write(
-                        "**تاريخ الإنشاء:**",
-                        prompt["created_at"]
-                    )
-
-                st.divider()
-
-                st.subheader("🎨 الاتجاه الإبداعي")
-
-                st.info(
-                    prompt["creative_direction"]
-                )
-
-                st.subheader("📝 البرومبت الرئيسي")
-
-                st.text_area(
-                    "تعليمات توليد الخلفية",
-                    value=prompt["main_prompt"],
-                    height=400,
-                    disabled=True,
-                    key=f"main_prompt_{prompt['id']}"
-                )
-
-                st.subheader(
-                    "🚫 البرومبت الإضافي لموانع الاستعمال"
-                )
-
-                st.text_area(
-                    "الموانع التي يجب عدم استخدامها نهائيًا",
-                    value=prompt["prohibition_prompt"],
-                    height=220,
-                    disabled=True,
-                    key=f"prohibition_prompt_{prompt['id']}"
-                )
-
-                st.divider()
-
-                st.warning(
-                    "حذف البرومبت نهائي ولا يمكن التراجع عنه."
-                )
-
-                confirm_delete = st.checkbox(
-                    "أنا متأكد أنني أريد حذف هذا البرومبت",
-                    key=f"confirm_prompt_delete_{prompt['id']}"
-                )
-
-                if st.button(
-                    "🗑️ حذف البرومبت",
-                    disabled=not confirm_delete,
-                    key=f"delete_prompt_{prompt['id']}",
-                    use_container_width=True
-                ):
-                    deleted = delete_prompt(
-                        prompt["id"]
-                    )
-
-                    if deleted:
-                        st.success(
-                            f"تم حذف البرومبت رقم "
-                            f"{prompt['id']} بنجاح."
-                        )
-
-                        st.rerun()
-
-                    else:
-                        st.error(
-                            "لم يتم العثور على البرومبت "
-                            "داخل قاعدة البيانات."
-                        )
+                st.error(tr("Prompt could not be deleted.", "تعذر حذف البرومبت."))

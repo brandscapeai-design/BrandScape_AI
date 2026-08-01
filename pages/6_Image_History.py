@@ -1,398 +1,121 @@
+from __future__ import annotations
+
 import streamlit as st
 
-from services.ui import apply_global_styles
+from database.db import get_all_projects
+from database.image_db import delete_image_record, get_images_by_project_id
+from services.i18n import tr
+from services.image_storage import ImageStorageError, delete_local_image, get_absolute_image_path
+from services.ui import render_empty_state, render_page_heading, route_button
 
-from database.db import (
-    init_database,
-    get_all_projects
+
+render_page_heading(
+    tr("Image Library", "مكتبة الصور"),
+    tr(
+        "Review, download and manage the designs generated for each project.",
+        "راجع التصاميم المولّدة لكل مشروع ونزّلها أو احذفها.",
+    ),
 )
-
-from database.image_db import (
-    init_image_database,
-    get_images_by_project_id,
-    delete_image_record
-)
-
-from services.image_storage import (
-    ImageStorageError,
-    get_absolute_image_path,
-    delete_local_image
-)
-
-
-# =========================================================
-# Page Settings
-# =========================================================
-
-st.set_page_config(
-    page_title="Image History | BrandScape AI",
-    page_icon="🖼️",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
-
-# تحميل التصميم الاحترافي
-apply_global_styles()
-
-
-# التأكد من وجود جداول قاعدة البيانات
-init_database()
-init_image_database()
-
-
-# =========================================================
-# Page Header
-# =========================================================
-
-st.title("🖼️ مكتبة الصور")
-
-st.write(
-    """
-    شاهد جميع الخلفيات المحفوظة لكل مشروع،
-    ونزّلها أو احذفها من المكتبة عند الحاجة.
-    """
-)
-
-st.divider()
-
-
-# =========================================================
-# Projects
-# =========================================================
 
 projects = get_all_projects()
-
-
 if not projects:
-    st.info(
-        "لا توجد مشاريع محفوظة حتى الآن."
+    render_empty_state(
+        tr("No projects yet", "لا توجد مشاريع بعد"),
+        tr("Create a project to start building the image library.", "أنشئ مشروعًا لبدء مكتبة الصور."),
     )
+    st.stop()
 
-    st.page_link(
-        "pages/1_New_Project.py",
-        label="✦ إنشاء مشروع جديد",
-        use_container_width=True
+project_ids = [project["id"] for project in projects]
+default_id = st.session_state.get("current_project_id")
+index = project_ids.index(default_id) if default_id in project_ids else 0
+selected_project_id = st.selectbox(
+    tr("Choose a project", "اختر المشروع"),
+    project_ids,
+    index=index,
+    format_func=lambda project_id: next(
+        f"#{item['id']} — {item['company_name']}" for item in projects if item["id"] == project_id
+    ),
+)
+st.session_state["current_project_id"] = selected_project_id
+images = get_images_by_project_id(selected_project_id)
+
+if not images:
+    render_empty_state(
+        tr("No designs for this project", "لا توجد تصاميم لهذا المشروع"),
+        tr("Generate the first design to add it to the library.", "ولّد أول تصميم لإضافته إلى المكتبة."),
     )
-
-else:
-    project_options = {}
-
-    for project in projects:
-        project_label = (
-            f"#{project['id']} — "
-            f"{project['company_name']} — "
-            f"{project['design_type']}"
-        )
-
-        project_options[project_label] = project
-
-    selected_project_label = st.selectbox(
-        "اختر المشروع",
-        list(project_options.keys())
+    route_button(
+        tr("Generate Design", "توليد التصميم"),
+        "generate-design",
+        ":material/image:",
     )
+    st.stop()
 
-    selected_project = project_options[
-        selected_project_label
-    ]
-
-    selected_project_id = selected_project["id"]
-
-    project_col1, project_col2, project_col3 = (
-        st.columns(3)
-    )
-
-    with project_col1:
-        st.metric(
-            "اسم المشروع",
-            selected_project["company_name"]
+st.caption(tr(f"{len(images)} saved design(s)", f"عدد التصاميم المحفوظة: {len(images)}"))
+for image in images:
+    with st.expander(
+        tr(
+            f"Design #{image['id']} — {image['created_at']}",
+            f"تصميم #{image['id']} — {image['created_at']}",
         )
+    ):
+        try:
+            image_path = get_absolute_image_path(image["image_path"])
+        except ImageStorageError:
+            image_path = None
 
-    with project_col2:
-        st.metric(
-            "نوع التصميم",
-            selected_project["design_type"]
-        )
+        preview_col, details_col = st.columns([1.4, 1], gap="large")
+        with preview_col:
+            if image_path and image_path.exists():
+                st.image(str(image_path), use_container_width=True)
+                st.download_button(
+                    tr("Download Design", "تنزيل التصميم"),
+                    data=image_path.read_bytes(),
+                    file_name=image_path.name,
+                    mime=image.get("content_type") or "image/png",
+                    key=f"download_image_{image['id']}",
+                    icon=":material/download:",
+                    use_container_width=True,
+                )
+            else:
+                st.error(
+                    tr(
+                        "The image file is no longer available.",
+                        "ملف الصورة لم يعد متوفرًا.",
+                    )
+                )
 
-    with project_col3:
-        st.metric(
-            "الأسلوب",
-            selected_project["visual_style"]
-        )
+        with details_col:
+            st.markdown(f"### {tr('Design details', 'تفاصيل التصميم')}")
+            st.write(f"**{tr('Design number', 'رقم التصميم')}:** #{image['id']}")
+            st.write(f"**{tr('Prompt number', 'رقم البرومبت')}:** #{image['prompt_id']}")
+            st.write(f"**{tr('Aspect ratio', 'نسبة الأبعاد')}:** {image['aspect_ratio']}")
+            st.write(f"**{tr('Created', 'تاريخ الإنشاء')}:** {image['created_at']}")
+            if image.get("width") and image.get("height"):
+                st.write(f"**{tr('Dimensions', 'الأبعاد')}:** {image['width']} × {image['height']}")
+            st.write(f"**{tr('File type', 'نوع الملف')}:** {image.get('content_type') or 'image/png'}")
 
-    st.divider()
-
-    # =====================================================
-    # Saved Images
-    # =====================================================
-
-    images = get_images_by_project_id(
-        selected_project_id
-    )
-
-    if not images:
-        st.info(
-            "لا توجد صور محفوظة لهذا المشروع."
-        )
-
-        st.page_link(
-            "pages/5_Generate_Image.py",
-            label="✦ توليد أول خلفية",
-            use_container_width=True
-        )
-
-    else:
-        st.success(
-            f"عدد الصور المحفوظة لهذا المشروع: "
-            f"{len(images)}"
-        )
-
-        st.write("")
-
-        for image in images:
-            image_title = (
-                f"صورة #{image['id']} — "
-                f"{image['model_name']} — "
-                f"{image['created_at']}"
+            st.divider()
+            confirm = st.checkbox(
+                tr("Confirm deletion", "تأكيد الحذف"),
+                key=f"confirm_image_delete_{image['id']}",
             )
-
-            with st.expander(
-                image_title,
-                expanded=False
+            if st.button(
+                tr("Delete Design", "حذف التصميم"),
+                key=f"delete_image_{image['id']}",
+                icon=":material/delete:",
+                disabled=not confirm,
+                use_container_width=True,
             ):
-                absolute_image_path = (
-                    get_absolute_image_path(
-                        image["image_path"]
-                    )
-                )
-
-                # الصورة على اليسار والتفاصيل على اليمين
-                preview_col, details_col = st.columns(
-                    [1, 1.35],
-                    gap="large"
-                )
-
-                # =========================================
-                # Image Preview
-                # =========================================
-
-                with preview_col:
-                    with st.container(border=True):
-                        if absolute_image_path.exists():
-                            st.image(
-                                str(absolute_image_path),
-                                caption=(
-                                    f"{image['aspect_ratio']} — "
-                                    f"{image['created_at']}"
-                                ),
-                                use_container_width=True
-                            )
-
-                            with open(
-                                absolute_image_path,
-                                "rb"
-                            ) as image_file:
-                                image_bytes = (
-                                    image_file.read()
-                                )
-
-                            st.download_button(
-                                "⬇️ تنزيل الصورة",
-                                data=image_bytes,
-                                file_name=(
-                                    absolute_image_path.name
-                                ),
-                                mime=(
-                                    image["content_type"]
-                                    or "image/png"
-                                ),
-                                key=(
-                                    f"download_image_"
-                                    f"{image['id']}"
-                                ),
-                                use_container_width=True
-                            )
-
-                        else:
-                            st.error(
-                                "ملف الصورة غير موجود "
-                                "داخل مجلد الحفظ."
-                            )
-
-                # =========================================
-                # Image Information
-                # =========================================
-
-                with details_col:
-                    st.markdown("#### تفاصيل الصورة")
-
-                    info_col1, info_col2 = st.columns(2)
-
-                    with info_col1:
-                        st.write(
-                            "**رقم الصورة**"
-                        )
-
-                        st.write(
-                            f"#{image['id']}"
-                        )
-
-                        st.write(
-                            "**رقم الاتجاه الإبداعي**"
-                        )
-
-                        st.write(
-                            f"#{image['prompt_id']}"
-                        )
-
-                    with info_col2:
-                        st.write(
-                            "**نسبة الأبعاد**"
-                        )
-
-                        st.write(
-                            image["aspect_ratio"]
-                        )
-
-                        st.write(
-                            "**تاريخ الإنشاء**"
-                        )
-
-                        st.write(
-                            image["created_at"]
-                        )
-
-                    width = image.get(
-                        "width"
-                    )
-
-                    height = image.get(
-                        "height"
-                    )
-
-                    if width and height:
-                        st.write(
-                            "**أبعاد الصورة الفعلية**"
-                        )
-
-                        st.write(
-                            f"{width} × {height}"
-                        )
-
-                    st.write(
-                        "**نوع الملف**"
-                    )
-
-                    st.write(
-                        image["content_type"]
-                        or "image/png"
-                    )
-
-                    with st.expander(
-                        "عرض مكان حفظ الملف"
-                    ):
-                        st.code(
-                            image["image_path"]
-                        )
-
-                    st.divider()
-
-                    # =====================================
-                    # Delete Image
-                    # =====================================
-
-                    st.warning(
-                        "حذف الصورة نهائي. سيتم حذف الملف "
-                        "من الجهاز وحذف سجله من قاعدة البيانات."
-                    )
-
-                    confirm_delete = st.checkbox(
-                        "أنا متأكد أنني أريد حذف هذه الصورة",
-                        key=(
-                            f"confirm_image_delete_"
-                            f"{image['id']}"
-                        )
-                    )
-
-                    delete_button = st.button(
-                        "🗑️ حذف الصورة نهائيًا",
-                        disabled=not confirm_delete,
-                        key=(
-                            f"delete_image_"
-                            f"{image['id']}"
-                        ),
-                        use_container_width=True
-                    )
-
-                    if delete_button:
-                        try:
-                            # حذف الملف المحلي
-                            delete_local_image(
-                                image["image_path"]
-                            )
-
-                            # حذف السجل من قاعدة البيانات
-                            deleted = delete_image_record(
-                                image["id"]
-                            )
-
-                            if deleted:
-                                latest_generation = (
-                                    st.session_state.get(
-                                        "latest_generation"
-                                    )
-                                )
-
-                                if (
-                                    latest_generation
-                                    and latest_generation.get(
-                                        "image_id"
-                                    )
-                                    == image["id"]
-                                ):
-                                    st.session_state.pop(
-                                        "latest_generation",
-                                        None
-                                    )
-
-                                    st.session_state.pop(
-                                        "latest_generation_project_id",
-                                        None
-                                    )
-
-                                    st.session_state.pop(
-                                        "latest_generation_prompt_id",
-                                        None
-                                    )
-
-                                st.success(
-                                    f"تم حذف الصورة رقم "
-                                    f"{image['id']} بنجاح."
-                                )
-
-                                st.rerun()
-
-                            else:
-                                st.error(
-                                    "لم يتم العثور على سجل "
-                                    "الصورة داخل قاعدة البيانات."
-                                )
-
-                        except ImageStorageError as error:
-                            st.error(
-                                "حدث خطأ أثناء حذف ملف الصورة:"
-                            )
-
-                            st.code(
-                                str(error)
-                            )
-
-                        except Exception as error:
-                            st.error(
-                                "حدث خطأ غير متوقع "
-                                "أثناء حذف الصورة:"
-                            )
-
-                            st.code(
-                                str(error)
-                            )
+                try:
+                    delete_local_image(image.get("image_path", ""))
+                except ImageStorageError:
+                    pass
+                if delete_image_record(image["id"]):
+                    latest = st.session_state.get("latest_generation")
+                    if latest and latest.get("image_id") == image["id"]:
+                        st.session_state.pop("latest_generation", None)
+                    st.success(tr("Design deleted.", "تم حذف التصميم."))
+                    st.rerun()
+                else:
+                    st.error(tr("Design could not be deleted.", "تعذر حذف التصميم."))

@@ -1,168 +1,89 @@
-def clean_value(value, default_text="Not specified"):
-    """
-    تنظيف القيم الفارغة قبل وضعها داخل البرومبت.
-    """
-    if value is None:
-        return default_text
+from __future__ import annotations
 
-    if isinstance(value, str) and not value.strip():
-        return default_text
+from services.options import (
+    BRAND_PERSONALITIES,
+    DESIGN_TYPES,
+    INDUSTRIES,
+    TEXT_POSITIONS,
+    VISUAL_STYLES,
+    label_for,
+    personality_labels,
+)
 
-    return value
+
+def _clean(value, fallback="Not specified") -> str:
+    if isinstance(value, list):
+        value = ", ".join(str(item) for item in value if item)
+    value = str(value or "").strip()
+    return value or fallback
 
 
-def build_background_prompt(project):
-    """
-    إنشاء برومبت احتياطي باستخدام بيانات المشروع.
-    يُستخدم عندما يتعذر الاتصال بـ Gemini.
-    """
+def build_fallback_prompt(project: dict) -> dict[str, str]:
+    """Create a strong local prompt when the remote prompt service is unavailable."""
+    primary = _clean(project.get("primary_color"), "#6C4CF1")
+    secondary = _clean(project.get("secondary_color"), "#F2C94C")
+    accent = _clean(project.get("accent_color"), "#22D3EE")
+    personality = ", ".join(personality_labels(project.get("brand_personality", []))) or "professional"
 
-    personalities = project.get(
-        "brand_personality",
-        []
-    )
-
-    if personalities:
-        personality_text = ", ".join(personalities)
-    else:
-        personality_text = (
-            "Professional and brand-appropriate"
-        )
-
-    company_name = clean_value(
-        project.get("company_name")
-    )
-
-    industry = clean_value(
-        project.get("industry")
-    )
-
-    company_description = clean_value(
-        project.get("company_description")
-    )
-
-    target_audience = clean_value(
-        project.get("target_audience")
-    )
-
-    design_type = clean_value(
-        project.get("design_type")
-    )
-
-    design_goal = clean_value(
-        project.get("design_goal")
-    )
-
-    visual_style = clean_value(
-        project.get("visual_style")
-    )
-
-    primary_color = clean_value(
-        project.get("primary_color")
-    )
-
-    secondary_color = clean_value(
-        project.get("secondary_color")
-    )
-
-    text_position = clean_value(
-        project.get("text_position")
-    )
-
-    required_elements = clean_value(
-        project.get("required_elements")
-    )
-
-    forbidden_elements = clean_value(
-        project.get("forbidden_elements")
-    )
-
-    additional_notes = clean_value(
-        project.get("additional_notes")
-    )
+    industry = label_for(INDUSTRIES, project.get("industry", ""))
+    design_type = label_for(DESIGN_TYPES, project.get("design_type", ""))
+    visual_style = label_for(VISUAL_STYLES, project.get("visual_style", ""))
+    text_position = label_for(TEXT_POSITIONS, project.get("text_position", ""))
 
     prompt = f"""
-Create a high-quality professional branding background.
+Create a complete, premium, commercially usable advertising visual for the brand {_clean(project.get('company_name'))} in the {industry} industry.
 
-Brand name:
-{company_name}
+Business context:
+- What the company offers: {_clean(project.get('company_offer'))}
+- Competitive advantage: {_clean(project.get('company_advantage'))}
+- Desired audience perception: {_clean(project.get('audience_perception'))}
+- Target audience: {_clean(project.get('target_audience'))}
+- Design objective: {_clean(project.get('design_goal'))}
 
-Industry:
-{industry}
+Creative direction:
+Use a {visual_style} visual language with a {personality} brand personality. Build a complete advertising composition rather than a plain background. Include a clear focal area, intentional visual hierarchy, professional lighting, refined depth, controlled materials, balanced abstract or industry-relevant elements, and a polished commercial finish. Preserve clear negative space for later typography at: {text_position}. Output format: {design_type}.
 
-Company description:
-{company_description}
+Strict color hierarchy:
+- Primary color {primary}: approximately 50% of the composition and the dominant visual foundation.
+- Secondary color {secondary}: approximately 35% of the composition as the supporting color.
+- Accent color {accent}: approximately 15% of the composition, used only to emphasize important visual details.
+Never swap these roles. Keep the ratio visually recognizable and balanced.
 
-Target audience:
-{target_audience}
+Preferred elements: {_clean(project.get('required_elements'))}
+Additional notes: {_clean(project.get('additional_notes'))}
 
-Design format:
-{design_type}
-
-Design objective:
-{design_goal}
-
-Brand personality:
-{personality_text}
-
-Visual style:
-{visual_style}
-
-STRICT COLOR HIERARCHY:
-
-Use {primary_color} as the dominant visual color across approximately
-70 to 80 percent of the composition.
-
-Use {secondary_color} only as a supporting accent across approximately
-20 to 30 percent of the composition.
-
-Do not reverse the primary and secondary color roles.
-
-If the primary color is white or #ffffff, keep the overall background
-predominantly white or refined off-white.
-
-Never use the secondary color as the dominant background.
-
-Composition requirements:
-Create a visually balanced composition suitable for professional branding.
-
-Keep clear negative space for typography in this position:
-{text_position}
-
-Preferred visual elements:
-{required_elements}
-
-Additional creative notes:
-{additional_notes}
-
-Important output requirements:
-Background only.
-No written words.
-No logos.
-No watermarks.
-No random letters.
-No distorted text.
-Professional commercial design quality.
-Clean composition.
-High visual hierarchy.
-Suitable for adding typography and brand content later.
-High resolution.
+The result must look like a finished professional ad visual ready for a designer to add typography later. Do not generate any text inside the image.
 """.strip()
 
-    negative_prompt = f"""
-DO NOT USE ANY OF THE FOLLOWING UNDER ANY CIRCUMSTANCES:
-
-text, words, letters, typography, logo, watermark,
-signature, low resolution, blurry image, distorted shapes,
-bad composition, visual clutter, poor lighting,
-unprofessional design, low quality, pixelation,
-unwanted objects, {forbidden_elements},
-reversed color hierarchy,
-secondary brand color used as dominant background,
-incorrect brand colors
+    negative = f"""
+No visible text, no words, no letters, no numbers, no typography, no slogans, no brand name, no logo, no watermark, no signature, no random glyphs, no distorted writing, no placeholder text, no UI elements, no mock text blocks, no reversed color hierarchy, no incorrect color proportions, no unfinished background-only composition, no low-resolution details, no clutter, no amateur layout. Avoid these user-specified elements: {_clean(project.get('forbidden_elements'), 'none beyond the universal restrictions')}.
 """.strip()
+
+    creative_direction = (
+        f"Complete text-free commercial visual using {primary} at 50%, "
+        f"{secondary} at 35%, and {accent} at 15%, with negative space at {text_position}."
+    )
 
     return {
+        "creative_direction": creative_direction,
         "prompt": prompt,
-        "negative_prompt": negative_prompt
+        "negative_prompt": negative,
     }
+
+
+def generate_smart_prompt(project: dict, api_key: str | None, model_name: str | None = None) -> tuple[dict[str, str], bool]:
+    """Return (result, used_remote_service). Provider imports are lazy for stable app startup."""
+    if not api_key:
+        return build_fallback_prompt(project), False
+
+    try:
+        from services.providers.gemini_prompt_provider import generate_professional_prompt
+
+        result = generate_professional_prompt(
+            project=project,
+            api_key=api_key,
+            model_name=model_name or "gemini-3.6-flash",
+        )
+        return result, True
+    except Exception:
+        return build_fallback_prompt(project), False

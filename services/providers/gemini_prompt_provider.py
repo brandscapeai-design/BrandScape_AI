@@ -1,198 +1,59 @@
+from __future__ import annotations
+
 import json
 
-from google import genai
 
-
-# الشكل المطلوب من Gemini
 PROMPT_RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
-        "creative_direction": {
-            "type": "string",
-            "description": (
-                "ملخص عربي واضح يشرح الفكرة البصرية "
-                "والاتجاه الإبداعي المقترح."
-            )
-        },
-        "prompt": {
-            "type": "string",
-            "description": (
-                "A complete professional English prompt "
-                "for generating a branding background."
-            )
-        },
-        "negative_prompt": {
-            "type": "string",
-            "description": (
-                "An English list of unwanted visual elements."
-            )
-        }
+        "creative_direction": {"type": "string"},
+        "prompt": {"type": "string"},
+        "negative_prompt": {"type": "string"},
     },
-    "required": [
-        "creative_direction",
-        "prompt",
-        "negative_prompt"
-    ],
-    "additionalProperties": False
+    "required": ["creative_direction", "prompt", "negative_prompt"],
+    "additionalProperties": False,
 }
 
-
 SYSTEM_INSTRUCTION = """
-You are a senior branding art director, commercial visual designer,
-and expert AI image prompt engineer.
+You are a senior branding art director, commercial visual designer, and expert image-generation prompt engineer.
+Analyze the user's brand brief and create a complete professional advertising visual direction, not a plain background.
 
-Your job is to analyze branding information written in Arabic,
-English, or a mixture of both, and convert it into a precise
-professional image-generation prompt.
-
-Follow these rules carefully:
-
-1. Understand the business, design objective, target audience,
-   industry, and emotional message of the brand.
-
-2. Do not translate the user's information mechanically.
-   Convert it into a strong professional visual direction.
-
-3. The primary brand color is always the dominant visual color.
-
-4. The primary color must control approximately 70 to 80 percent
-   of the visual composition.
-
-5. The secondary brand color is only a supporting accent color.
-
-6. The secondary color should occupy approximately 20 to 30 percent
-   of the visual composition.
-
-7. Never reverse, swap, or reinterpret the roles of the primary
-   and secondary colors.
-
-8. When the primary color is white or #ffffff, the overall canvas
-   must remain predominantly white or refined off-white.
-
-9. When the primary color is white, use the secondary color only
-   for controlled accents, curves, shadows, gradients, borders,
-   lighting details, or supporting visual elements.
-
-10. Never make the secondary color the dominant background unless
-    the user explicitly requests it.
-
-11. The Arabic creative direction must clearly explain which color
-    is dominant and which color is supporting.
-
-12. The English image prompt must explicitly state the correct
-    color hierarchy.
-
-13. Preserve the requested design format, visual style,
-    typography position, and prohibited elements.
-
-14. When the user gives vague instructions such as "be creative"
-    or "add suitable elements", intelligently choose visual elements
-    based on the industry and brand personality.
-
-15. Describe the composition, lighting, atmosphere, depth,
-    materials, visual hierarchy, abstract forms, and negative space.
-
-16. Keep clear negative space in the exact position requested
-    by the user.
-
-17. The main prompt must be written entirely in English.
-
-18. The negative prompt must be written entirely in English.
-
-19. The creative direction must be written in clear Arabic.
-
-20. The generated image must be a background only.
-
-21. Do not request visible text, words, letters, slogans,
-    brand names, logos, signatures, or watermarks inside the image.
-
-22. Avoid people and faces unless the user explicitly requests them.
-
-23. Do not invent false claims about the company or its services.
-
-24. Produce a commercially usable, polished, professional result.
-
-25. Do not include explanations outside the required JSON response.
+Mandatory rules:
+1. The output image must contain no visible text, words, letters, numbers, typography, slogans, brand names, logos, signatures, watermarks, random glyphs, or mock text blocks.
+2. The visual must be complete and commercially polished, with a focal point, intentional hierarchy, lighting, depth, materials, atmosphere, and purposeful negative space for typography to be added later by a designer.
+3. Enforce the exact color hierarchy: primary color 50%, secondary color 35%, accent color 15%. Never swap or reinterpret these roles.
+4. Preserve the requested design format, visual style, text-space position, audience, objective, preferred elements, and forbidden elements.
+5. When instructions are vague, intelligently select appropriate elements based on the industry and brand personality.
+6. Do not invent business claims.
+7. Write the main prompt and negative prompt entirely in English.
+8. Write the creative direction in the same language used by the majority of the project input when possible.
+9. Return only valid JSON matching the schema.
 """.strip()
 
 
-def generate_professional_prompt(
-    project,
-    api_key,
-    model_name="gemini-3.6-flash"
-):
-    """
-    إرسال معلومات المشروع إلى Gemini
-    واستقبال اتجاه إبداعي وPrompt احترافي.
-    """
-
+def generate_professional_prompt(project: dict, api_key: str, model_name: str = "gemini-3.6-flash") -> dict[str, str]:
     if not api_key or not api_key.strip():
-        raise ValueError(
-            "Gemini API key is missing."
-        )
+        raise ValueError("API key is missing")
 
-    client = genai.Client(
-        api_key=api_key
-    )
+    from google import genai
 
-    project_json = json.dumps(
-        project,
-        ensure_ascii=False,
-        indent=2
-    )
-
-    primary_color = project.get(
-        "primary_color",
-        "Not specified"
-    )
-
-    secondary_color = project.get(
-        "secondary_color",
-        "Not specified"
-    )
+    client = genai.Client(api_key=api_key.strip())
+    project_json = json.dumps(project, ensure_ascii=False, indent=2)
+    primary = project.get("primary_color", "#6C4CF1")
+    secondary = project.get("secondary_color", "#F2C94C")
+    accent = project.get("accent_color", "#22D3EE")
 
     user_input = f"""
-Analyze the following branding project carefully.
+Create a professional image-generation prompt from this project brief.
 
-Create a professional visual direction and a detailed
-image-generation prompt for a high-quality commercial
-branding background.
+Exact color hierarchy:
+- Primary {primary}: 50%
+- Secondary {secondary}: 35%
+- Accent {accent}: 15%
 
-IMPORTANT COLOR RULE:
+The image must be a complete advertising visual with absolutely no text embedded inside it.
 
-The dominant primary color is:
-{primary_color}
-
-The supporting secondary color is:
-{secondary_color}
-
-The primary color must dominate approximately 70 to 80 percent
-of the visual composition.
-
-The secondary color must only support approximately 20 to 30 percent
-of the visual composition.
-
-Never reverse these two color roles.
-
-If the primary color is white or #ffffff, create a predominantly
-white or refined off-white background.
-
-In that case, use the secondary color only for controlled accents,
-curves, shadows, subtle gradients, borders, and supporting details.
-
-Do not use the secondary color as the main background.
-
-The user may enter vague instructions such as:
-"add suitable elements" or "be creative".
-
-When this happens, intelligently select suitable visual elements
-based on the industry, target audience, brand personality,
-design objective, and visual style.
-
-Do not ignore any restriction entered by the user.
-
-Project information:
-
+Project data:
 {project_json}
 """.strip()
 
@@ -203,69 +64,37 @@ Project information:
         response_format={
             "type": "text",
             "mime_type": "application/json",
-            "schema": PROMPT_RESPONSE_SCHEMA
+            "schema": PROMPT_RESPONSE_SCHEMA,
         },
-        store=False
+        store=False,
     )
 
     if not interaction.output_text:
-        raise RuntimeError(
-            "Gemini returned an empty response."
-        )
+        raise RuntimeError("Empty prompt response")
 
-    result = json.loads(
-        interaction.output_text
-    )
+    result = json.loads(interaction.output_text)
+    for field in ("creative_direction", "prompt", "negative_prompt"):
+        if not isinstance(result.get(field), str) or not result[field].strip():
+            raise ValueError(f"Missing field: {field}")
 
-    required_fields = [
-        "creative_direction",
-        "prompt",
-        "negative_prompt"
-    ]
-
-    for field in required_fields:
-        value = result.get(field)
-
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(
-                f"Gemini response is missing: {field}"
-            )
-
-      # قفل نهائي للألوان نضيفه نحن تلقائيًا
     color_lock = f"""
 STRICT COLOR HIERARCHY:
-
-Use {primary_color} as the dominant visual color across approximately
-70 to 80 percent of the composition.
-
-Use {secondary_color} only as a supporting accent across approximately
-20 to 30 percent of the composition.
-
-Do not reverse these roles.
-
-If the primary color is white or #ffffff, keep the overall background
-predominantly white or refined off-white.
-
-Never use the secondary color as the dominant background.
+Use {primary} as the primary color across approximately 50% of the composition.
+Use {secondary} as the secondary color across approximately 35% of the composition.
+Use {accent} only as an accent across approximately 15% of the composition.
+Do not swap these roles or allow the accent color to dominate.
 """.strip()
 
-    result["prompt"] = (
-        color_lock
-        + "\n\n"
-        + result["prompt"].strip()
-    )
+    no_text_lock = """
+ABSOLUTE TEXT-FREE REQUIREMENT:
+Create a complete professional advertising visual with no visible text, words, letters, numbers, typography, slogans, brand names, logos, signatures, watermarks, random glyphs, mock text, or placeholder writing anywhere in the image.
+""".strip()
 
-    strict_prohibition = (
-        "DO NOT USE ANY OF THE FOLLOWING UNDER ANY CIRCUMSTANCES:"
-    )
-
+    result["prompt"] = f"{color_lock}\n\n{no_text_lock}\n\n{result['prompt'].strip()}"
     result["negative_prompt"] = (
-        strict_prohibition
-        + "\n\n"
-        + result["negative_prompt"].strip().rstrip(",")
-        + ", reversed color hierarchy"
-        + ", secondary brand color used as dominant background"
-        + ", incorrect brand colors"
+        "No text, no words, no letters, no numbers, no typography, no logo, no watermark, "
+        "no random glyphs, no mock text, no placeholder writing, no reversed color hierarchy, "
+        "no incorrect color proportions, no plain unfinished background, "
+        + result["negative_prompt"].strip().lstrip(", ")
     )
-
     return result
