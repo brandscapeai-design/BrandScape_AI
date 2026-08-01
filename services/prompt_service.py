@@ -1,6 +1,6 @@
 def clean_value(value, default_text="Not specified"):
     """
-    تنظيف القيمة قبل إضافتها إلى الـ Prompt.
+    تنظيف القيم الفارغة قبل وضعها داخل البرومبت.
     """
     if value is None:
         return default_text
@@ -13,16 +13,21 @@ def clean_value(value, default_text="Not specified"):
 
 def build_background_prompt(project):
     """
-    بناء Prompt احترافي لخلفية براندنج
-    اعتمادًا على بيانات المشروع.
+    إنشاء برومبت احتياطي باستخدام بيانات المشروع.
+    يُستخدم عندما يتعذر الاتصال بـ Gemini.
     """
 
-    personalities = project.get("brand_personality", [])
+    personalities = project.get(
+        "brand_personality",
+        []
+    )
 
     if personalities:
         personality_text = ", ".join(personalities)
     else:
-        personality_text = "Professional and brand-appropriate"
+        personality_text = (
+            "Professional and brand-appropriate"
+        )
 
     company_name = clean_value(
         project.get("company_name")
@@ -103,14 +108,24 @@ Brand personality:
 Visual style:
 {visual_style}
 
-Primary brand color:
-{primary_color}
+STRICT COLOR HIERARCHY:
 
-Secondary brand color:
-{secondary_color}
+Use {primary_color} as the dominant visual color across approximately
+70 to 80 percent of the composition.
+
+Use {secondary_color} only as a supporting accent across approximately
+20 to 30 percent of the composition.
+
+Do not reverse the primary and secondary color roles.
+
+If the primary color is white or #ffffff, keep the overall background
+predominantly white or refined off-white.
+
+Never use the secondary color as the dominant background.
 
 Composition requirements:
 Create a visually balanced composition suitable for professional branding.
+
 Keep clear negative space for typography in this position:
 {text_position}
 
@@ -135,11 +150,16 @@ High resolution.
 """.strip()
 
     negative_prompt = f"""
+DO NOT USE ANY OF THE FOLLOWING UNDER ANY CIRCUMSTANCES:
+
 text, words, letters, typography, logo, watermark,
 signature, low resolution, blurry image, distorted shapes,
 bad composition, visual clutter, poor lighting,
 unprofessional design, low quality, pixelation,
-unwanted objects, {forbidden_elements}
+unwanted objects, {forbidden_elements},
+reversed color hierarchy,
+secondary brand color used as dominant background,
+incorrect brand colors
 """.strip()
 
     return {

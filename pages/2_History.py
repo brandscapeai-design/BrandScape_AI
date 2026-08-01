@@ -6,13 +6,14 @@ from database.db import (
     delete_project
 )
 
+
 st.set_page_config(
     page_title="Project History | BrandScape AI",
     page_icon="📁",
     layout="wide"
 )
 
-# التأكد من وجود قاعدة البيانات والجدول
+
 init_database()
 
 
@@ -20,35 +21,34 @@ st.title("📁 المشاريع المحفوظة")
 
 st.write(
     """
-    تعرض هذه الصفحة جميع مشاريع البراند التي تم حفظها
-    داخل قاعدة بيانات BrandScape AI.
+    تعرض هذه الصفحة جميع مشاريع البراند المحفوظة.
+    يمكنك عرض تفاصيل المشروع أو تعديلها أو حذف المشروع.
     """
 )
 
 st.divider()
 
 
-# قراءة المشاريع من قاعدة البيانات
 projects = get_all_projects()
 
 
-# إذا لم يوجد أي مشروع
 if not projects:
-    st.info("لا توجد مشاريع محفوظة حتى الآن.")
+    st.info(
+        "لا توجد مشاريع محفوظة حتى الآن."
+    )
 
-# إذا كانت هناك مشاريع
 else:
-    st.success(f"عدد المشاريع المحفوظة: {len(projects)}")
+    st.success(
+        f"عدد المشاريع المحفوظة: {len(projects)}"
+    )
 
     for project in projects:
-
         project_title = (
             f"مشروع #{project['id']} — "
             f"{project['company_name']}"
         )
 
         with st.expander(project_title):
-
             col1, col2 = st.columns(2)
 
             with col1:
@@ -87,7 +87,7 @@ else:
                     "معاينة اللون الأساسي",
                     project["primary_color"],
                     disabled=True,
-                    key=f"primary_{project['id']}"
+                    key=f"history_primary_{project['id']}"
                 )
 
                 st.write(
@@ -99,7 +99,7 @@ else:
                     "معاينة اللون الثانوي",
                     project["secondary_color"],
                     disabled=True,
-                    key=f"secondary_{project['id']}"
+                    key=f"history_secondary_{project['id']}"
                 )
 
             st.divider()
@@ -121,7 +121,9 @@ else:
                 or "لم يتم تحديده"
             )
 
-            personalities = project["brand_personality"]
+            personalities = project[
+                "brand_personality"
+            ]
 
             if personalities:
                 st.write(
@@ -156,11 +158,25 @@ else:
                 or "لا توجد ملاحظات"
             )
 
+            st.divider()
+
+            if st.button(
+                "✏️ تعديل تفاصيل المشروع",
+                key=f"edit_project_{project['id']}",
+                use_container_width=True
+            ):
+                st.session_state[
+                    "edit_project_id"
+                ] = project["id"]
+
+                st.switch_page(
+                    "pages/7_Edit_Project.py"
+                )
 
             st.divider()
 
             st.warning(
-                "حذف المشروع نهائي، ولا يمكن التراجع عنه."
+                "حذف المشروع نهائي ولا يمكن التراجع عنه."
             )
 
             confirm_delete = st.checkbox(
@@ -171,18 +187,23 @@ else:
             if st.button(
                 "🗑️ حذف المشروع",
                 disabled=not confirm_delete,
-                key=f"delete_project_{project['id']}"
+                key=f"delete_project_{project['id']}",
+                use_container_width=True
             ):
-                deleted = delete_project(project["id"])
+                deleted = delete_project(
+                    project["id"]
+                )
 
                 if deleted:
                     st.success(
-                        f"تم حذف المشروع رقم {project['id']} بنجاح."
+                        f"تم حذف المشروع رقم "
+                        f"{project['id']} بنجاح."
                     )
 
                     st.rerun()
 
                 else:
                     st.error(
-                        "لم يتم العثور على المشروع داخل قاعدة البيانات."
+                        "لم يتم العثور على المشروع "
+                        "داخل قاعدة البيانات."
                     )

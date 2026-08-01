@@ -6,6 +6,11 @@ from database.db import (
     get_project_by_id
 )
 
+from database.prompt_db import (
+    init_prompt_database,
+    save_project_prompt
+)
+
 from services.prompt_service import (
     build_background_prompt
 )
@@ -21,7 +26,10 @@ st.set_page_config(
     layout="wide"
 )
 
+
+# التأكد من وجود جداول قاعدة البيانات
 init_database()
+init_prompt_database()
 
 
 st.title("🧠 تحليل المشروع بالذكاء الاصطناعي")
@@ -29,7 +37,7 @@ st.title("🧠 تحليل المشروع بالذكاء الاصطناعي")
 st.write(
     """
     اختر مشروعًا محفوظًا ليقوم Gemini بتحليل البراند
-    وتحويل المعلومات إلى Prompt بصري احترافي.
+    وتحويل معلوماته إلى Prompt بصري احترافي.
     """
 )
 
@@ -47,7 +55,7 @@ if not projects:
     )
 
 else:
-    # إنشاء قائمة اختيار تحتوي أسماء المشاريع وأرقامها
+    # تجهيز قائمة المشاريع
     project_options = {}
 
     for project_item in projects:
@@ -109,7 +117,6 @@ else:
         )
 
         if generate_button:
-            # قراءة المفتاح واسم النموذج من secrets.toml
             api_key = st.secrets.get(
                 "GEMINI_API_KEY",
                 ""
@@ -130,7 +137,11 @@ else:
                 with st.spinner(
                     "Gemini يحلل البراند ويبني البرومبت..."
                 ):
+                    prompt_result = None
+                    prompt_source = None
+
                     try:
+                        # المحاولة الأساسية باستخدام Gemini
                         prompt_result = (
                             generate_professional_prompt(
                                 project=project,
@@ -139,70 +150,34 @@ else:
                             )
                         )
 
-                        st.session_state[
-                            "creative_direction"
-                        ] = prompt_result[
-                            "creative_direction"
-                        ]
-
-                        st.session_state[
-                            "generated_prompt"
-                        ] = prompt_result[
-                            "prompt"
-                        ]
-
-                        st.session_state[
-                            "negative_prompt"
-                        ] = prompt_result[
-                            "negative_prompt"
-                        ]
-
-                        st.session_state[
-                            "prompt_project_id"
-                        ] = selected_project_id
-
-                        st.session_state[
-                            "prompt_source"
-                        ] = "gemini"
+                        prompt_source = "gemini"
 
                         st.success(
                             "✅ Gemini أنشأ البرومبت بنجاح."
                         )
 
                     except Exception as error:
-                        # استخدام القالب القديم كخطة احتياطية
+                        # القالب الاحتياطي عند فشل Gemini
                         fallback_result = (
                             build_background_prompt(
                                 project
                             )
                         )
 
-                        st.session_state[
-                            "creative_direction"
-                        ] = (
-                            "تعذر الاتصال بـ Gemini، "
-                            "لذلك تم استخدام القالب الاحتياطي."
-                        )
+                        prompt_result = {
+                            "creative_direction": (
+                                "تعذر الاتصال بـ Gemini، "
+                                "لذلك تم استخدام القالب الاحتياطي."
+                            ),
+                            "prompt": fallback_result[
+                                "prompt"
+                            ],
+                            "negative_prompt": fallback_result[
+                                "negative_prompt"
+                            ]
+                        }
 
-                        st.session_state[
-                            "generated_prompt"
-                        ] = fallback_result[
-                            "prompt"
-                        ]
-
-                        st.session_state[
-                            "negative_prompt"
-                        ] = fallback_result[
-                            "negative_prompt"
-                        ]
-
-                        st.session_state[
-                            "prompt_project_id"
-                        ] = selected_project_id
-
-                        st.session_state[
-                            "prompt_source"
-                        ] = "fallback"
+                        prompt_source = "fallback"
 
                         st.error(
                             "حدث خطأ أثناء الاتصال بـ Gemini:"
@@ -213,8 +188,72 @@ else:
                         )
 
                         st.warning(
-                            "تم إنشاء Prompt باستخدام "
-                            "النظام الاحتياطي بدلًا من Gemini."
+                            "تم استخدام القالب الاحتياطي."
+                        )
+
+                    # حفظ النتيجة مؤقتًا داخل Streamlit
+                    st.session_state[
+                        "creative_direction"
+                    ] = prompt_result[
+                        "creative_direction"
+                    ]
+
+                    st.session_state[
+                        "generated_prompt"
+                    ] = prompt_result[
+                        "prompt"
+                    ]
+
+                    st.session_state[
+                        "negative_prompt"
+                    ] = prompt_result[
+                        "negative_prompt"
+                    ]
+
+                    st.session_state[
+                        "prompt_project_id"
+                    ] = selected_project_id
+
+                    st.session_state[
+                        "prompt_source"
+                    ] = prompt_source
+
+                    # حفظ البرومبت داخل قاعدة البيانات
+                    try:
+                        saved_prompt_id = (
+                            save_project_prompt(
+                                project_id=selected_project_id,
+                                creative_direction=prompt_result[
+                                    "creative_direction"
+                                ],
+                                main_prompt=prompt_result[
+                                    "prompt"
+                                ],
+                                prohibition_prompt=prompt_result[
+                                    "negative_prompt"
+                                ],
+                                prompt_source=prompt_source
+                            )
+                        )
+
+                        st.session_state[
+                            "saved_prompt_id"
+                        ] = saved_prompt_id
+
+                        st.success(
+                            f"💾 تم حفظ البرومبت داخل "
+                            f"قاعدة البيانات. رقمه: "
+                            f"{saved_prompt_id}"
+                        )
+
+                    except Exception as database_error:
+                        st.error(
+                            "تم إنشاء البرومبت، لكن حدث خطأ "
+                            "أثناء حفظه في قاعدة البيانات:"
+                        )
+
+                        st.code(
+                            str(database_error)
                         )
 
         # عرض النتيجة الخاصة بالمشروع المحدد
@@ -240,6 +279,16 @@ else:
                     "مصدر البرومبت: القالب الاحتياطي"
                 )
 
+            saved_prompt_id = st.session_state.get(
+                "saved_prompt_id"
+            )
+
+            if saved_prompt_id:
+                st.caption(
+                    f"رقم البرومبت المحفوظ: "
+                    f"{saved_prompt_id}"
+                )
+
             st.subheader("🎨 الاتجاه الإبداعي")
 
             st.info(
@@ -248,7 +297,7 @@ else:
                 ]
             )
 
-            st.subheader("📝 Prompt الرئيسي")
+            st.subheader("📝 البرومبت الرئيسي")
 
             st.text_area(
                 "تعليمات توليد الخلفية",
@@ -256,9 +305,8 @@ else:
                     "generated_prompt"
                 ],
                 height=500
-
-
             )
+
             st.subheader(
                 "🚫 البرومبت الإضافي لموانع الاستعمال"
             )
@@ -272,7 +320,6 @@ else:
             )
 
             st.caption(
-                "يمكن نسخ البرومبت الرئيسي والبرومبت الإضافي، "
-                "ثم استخدامهما حسب طريقة عمل نموذج توليد الصور."
+                "تم حفظ البرومبت داخل قاعدة البيانات، "
+                "ويمكن الرجوع إليه لاحقًا."
             )
-                                              

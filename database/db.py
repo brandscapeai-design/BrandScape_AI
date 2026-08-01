@@ -1,5 +1,6 @@
 import sqlite3
 import json
+
 from datetime import datetime
 from pathlib import Path
 
@@ -17,7 +18,7 @@ def get_connection():
     """
     connection = sqlite3.connect(DATABASE_PATH)
 
-    # يجعل النتائج قابلة للقراءة باسم العمود
+    # يسمح بقراءة الأعمدة باستخدام أسمائها
     connection.row_factory = sqlite3.Row
 
     return connection
@@ -69,7 +70,9 @@ def save_project(project_data):
         ensure_ascii=False
     )
 
-    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    created_at = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
 
     cursor.execute(
         """
@@ -121,7 +124,7 @@ def save_project(project_data):
 
 def get_all_projects():
     """
-    قراءة جميع المشاريع، من الأحدث إلى الأقدم.
+    قراءة جميع المشاريع من الأحدث إلى الأقدم.
     """
     connection = get_connection()
     cursor = connection.cursor()
@@ -150,31 +153,10 @@ def get_all_projects():
 
     return projects
 
-def delete_project(project_id):
-    """
-    حذف مشروع واحد من قاعدة البيانات باستخدام رقمه.
-    """
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    cursor.execute(
-        """
-        DELETE FROM projects
-        WHERE id = ?
-        """,
-        (project_id,)
-    )
-
-    deleted_rows = cursor.rowcount
-
-    connection.commit()
-    connection.close()
-
-    return deleted_rows > 0
 
 def get_project_by_id(project_id):
     """
-    قراءة مشروع واحد من قاعدة البيانات باستخدام رقمه.
+    قراءة مشروع واحد باستخدام رقمه.
     """
     connection = get_connection()
     cursor = connection.cursor()
@@ -202,7 +184,97 @@ def get_project_by_id(project_id):
 
     return project
 
+
+def update_project(project_id, project_data):
+    """
+    تعديل تفاصيل مشروع موجود.
+    """
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    brand_personality = json.dumps(
+        project_data.get("brand_personality", []),
+        ensure_ascii=False
+    )
+
+    cursor.execute(
+        """
+        UPDATE projects
+        SET
+            company_name = ?,
+            industry = ?,
+            company_description = ?,
+            target_audience = ?,
+            design_type = ?,
+            design_goal = ?,
+            brand_personality = ?,
+            visual_style = ?,
+            primary_color = ?,
+            secondary_color = ?,
+            text_position = ?,
+            required_elements = ?,
+            forbidden_elements = ?,
+            additional_notes = ?
+        WHERE id = ?
+        """,
+        (
+            project_data["company_name"],
+            project_data["industry"],
+            project_data["company_description"],
+            project_data.get("target_audience", ""),
+            project_data["design_type"],
+            project_data.get("design_goal", ""),
+            brand_personality,
+            project_data["visual_style"],
+            project_data.get("primary_color", ""),
+            project_data.get("secondary_color", ""),
+            project_data.get("text_position", ""),
+            project_data.get("required_elements", ""),
+            project_data.get("forbidden_elements", ""),
+            project_data.get("additional_notes", ""),
+            project_id
+        )
+    )
+
+    updated_rows = cursor.rowcount
+
+    connection.commit()
+    connection.close()
+
+    return updated_rows > 0
+
+
+def delete_project(project_id):
+    """
+    حذف مشروع من قاعدة البيانات.
+    """
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    cursor.execute(
+        """
+        DELETE FROM projects
+        WHERE id = ?
+        """,
+        (project_id,)
+    )
+
+    deleted_rows = cursor.rowcount
+
+    connection.commit()
+    connection.close()
+
+    return deleted_rows > 0
+
+
 if __name__ == "__main__":
     init_database()
-    print("BrandScape database created successfully.")
-    print("Database path:", DATABASE_PATH)
+
+    print(
+        "BrandScape database created successfully."
+    )
+
+    print(
+        "Database path:",
+        DATABASE_PATH
+    )
